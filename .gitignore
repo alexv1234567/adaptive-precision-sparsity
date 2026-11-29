@@ -1,0 +1,11 @@
+# experiment outputs (large checkpoints, ONNX files, logs)
+results/
+logs/
+*.onnx
+*.pt
+# environments / caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store

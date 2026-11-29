@@ -1,0 +1,13 @@
+# 1) Install PyTorch FIRST, built for CUDA 12.8 or newer (required for RTX 50-series / Blackwell).
+#    Use the command from https://pytorch.org/get-started/locally/ , e.g.:
+#        pip install torch --index-url https://download.pytorch.org/whl/cu128
+#    A plain "pip install torch" may give a build without Blackwell support.
+#
+# 2) Then:  pip install -r requirements.txt
+transformers>=4.45
+datasets>=2.19
+numpy
+matplotlib
+
+# 3) Optional, only for 09_tensorrt_bench.py:
+#        pip install onnx "tensorrt>=10.8"
