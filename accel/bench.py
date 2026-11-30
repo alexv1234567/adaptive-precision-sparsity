@@ -1,4 +1,4 @@
-"""Latency, memory and energy measurement (Section IV-F).
+"""Latency, memory and energy measurement (Section IV-E).
 
 Latency: CUDA events, 50 warm-up iterations, then the median of 200 timed iterations.
 Energy:  GPU power sampled every 100 ms with nvidia-smi while the workload runs

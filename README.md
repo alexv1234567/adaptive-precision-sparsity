@@ -32,7 +32,7 @@ Don't use the Mac. It has no NVIDIA GPU, so nothing here would be measured.
 4. **VS Code:** install the "WSL" extension in Windows VS Code, then run `code .` from the
    Ubuntu terminal inside the project folder.
 5. **Power:** plug the laptop in and use the same performance power mode for every run
-   (Section IV-F).
+   (Section IV-E).
 
 Native Windows (no WSL) should also work for everything except possibly the 2:4 kernels.
 `00_env_check.py` tells you within a minute whether they work.
@@ -50,8 +50,8 @@ Native Windows (no WSL) should also work for everything except possibly the 2:4 
 | Stage 2b (optional) | `python 05_stage2b_hessian.py` | IV-C | HAWQ-V2 Hessian-trace ranking vs. measured ΔL |
 | Stage 3 | `python 06_stage3_assign.py` | IV-C | Greedy assignment for each ε_L, verification, undo; writes `assignments/adaptive.json` |
 | Stage 4 | `python 07_stage4_recover.py --kind uniform_fp16_24` (repeat with `uniform_int8`, `adaptive`) | IV-C | Recovery fine-tune, before/after accuracy, checkpoint |
-| Final | `python 08_final_benchmark.py` | IV-F | All 5 models in PyTorch (latency only for non-INT8 models) |
-| TensorRT (optional) | `python 09_tensorrt_bench.py` | IV-F, V | All 5 models as TensorRT engines, with layer-by-layer inspection |
+| Final | `python 08_final_benchmark.py` | IV-E | All 5 models in PyTorch (latency only for non-INT8 models) |
+| TensorRT (optional) | `python 09_tensorrt_bench.py` | IV-E, V | All 5 models as TensorRT engines, with layer-by-layer inspection |
 | Figures | `python 10_make_figures.py` | — | `results/figures/*.png/.pdf` and `tables.tex` for LaTeX |
 
 Shortcuts: `python run.py phase1` (steps 0–E4), then `stage2`, `stage3`, `stage4`,
@@ -131,7 +131,7 @@ everything needed for a "what was tried → what happened → diagnosis" paragra
 - **E1 accuracy far below 50%:** the checkpoint's label order would be flipped. The script
   prints a warning. Expected accuracy is in the low 90s.
 - **Energy shows "not available":** the laptop doesn't report power through `nvidia-smi`.
-  Energy is then omitted (Section IV-F).
+  Energy is then omitted (Section IV-E).
 - **Out of memory at batch 128 in FP32:** close other GPU programs, or drop 128 with
   `--batch-sizes 1 8 32`.
 - **TensorRT reports one big "ForeignNode" layer:** TensorRT fused the encoder (Myelin),

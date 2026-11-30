@@ -1,4 +1,4 @@
-"""Final comparison in PyTorch (Section IV-F).
+"""Final comparison in PyTorch (Section IV-E).
 
 Five models: FP32, FP16, uniform FP16 2:4, uniform INT8, adaptive. Stage-4 recovered
 checkpoints are used when they exist (otherwise the assignment is applied without
@@ -8,12 +8,14 @@ Metrics: validation accuracy, theoretical storage of the 72 target layers (Table
 measured allocated GPU memory, latency and throughput at batch sizes 1/8/32/128, and
 energy per inference.
 
-Backend consistency (Section IV-F): INT8 here is simulated, so it has no real INT8 speed.
+Backend consistency (Section IV-E): INT8 here is simulated, so it has no real INT8 speed.
 Latency/energy are therefore reported in PyTorch ONLY for models without INT8 layers;
 for a latency comparison across all five models use 09_tensorrt_bench.py, which builds
 every model with the same backend (TensorRT).
 """
 import copy
+
+import torch
 
 from accel.assign import (MODEL_KINDS, get_assignment, has_int8, has_sparse, load_recovered,
                           make_variant, storage_mb)
@@ -47,6 +49,62 @@ def build(kind, base, args, rdir, device, data):
     return model, assignment, False
 
 
+def benchmark_one(kind, base, args, rdir, device, data, tokenizer, val_loader):
+    """Benchmark one model. Kept in its own function so that every reference to the
+    model (including the timing closures) is released when it returns; otherwise the
+    previous model stays on the GPU and inflates the next model's memory reading."""
+    try:
+        model, assignment, recovered = build(kind, base, args, rdir, device, data)
+    except FileNotFoundError as e:
+        print(f"skipped: {e}")
+        return None
+    r = {"recovered": recovered, "target_storage_mb": storage_mb(model, assignment),
+         "validation": evaluate(model, val_loader, device)}
+
+    # which kernels will actually run
+    int8, sparse = has_int8(assignment), has_sparse(assignment)
+    r["kernels"] = "dense"
+    if sparse and not int8:
+        if device.type == "cuda":
+            trial = copy.deepcopy(model)
+            try:
+                backend, converted = to_semi_structured(trial, args.sparse_backend)
+                model = trial
+                r["kernels"] = f"2:4 semi-structured ({backend}, {len(converted)} layers)"
+                try:
+                    r["validation_with_sparse_kernels"] = evaluate(model, val_loader, device)
+                except Exception as e:
+                    r["validation_with_sparse_kernels"] = f"failed: {type(e).__name__}: {e}"
+            except Exception as e:
+                del trial
+                r["kernels"] = f"dense (2:4 conversion failed: {type(e).__name__}: {e})"
+        else:
+            r["kernels"] = "dense (no CUDA)"
+    strip_masks(model)
+    free_memory()
+
+    r["memory"] = model_memory(model, benchmark_inputs(tokenizer, data.validation, 32, device), device)
+    if int8:
+        r["latency"] = "n/a: INT8 is simulated in PyTorch; use 09_tensorrt_bench.py"
+        r["memory"]["note"] = "INT8 layers are simulated and stored as FP16"
+    else:
+        r["latency"], r["energy"] = {}, {}
+        for bs in args.batch_sizes:
+            inputs = benchmark_inputs(tokenizer, data.validation, bs, device)
+            fn = forward_fn(model, inputs)
+            t = time_fn(fn, device, args.warmup, args.iters)
+            t["throughput_seq_per_s"] = bs / (t["median_ms"] / 1e3)
+            r["latency"][bs] = t
+            if args.energy_seconds > 0:
+                r["energy"][bs] = measure_energy(fn, device, bs, args.energy_seconds)
+            e = r["energy"].get(bs, {})
+            print(f"  batch {bs:4d}: {t['median_ms']:.3f} ms, {t['throughput_seq_per_s']:.0f} seq/s"
+                  + (f", {1e3 * e['joules_per_inference']:.2f} mJ/inference" if e.get("available") else ""))
+    print(f"  val acc {r['validation']['accuracy']:.4f}  kernels: {r['kernels']}  "
+          f"recovered: {recovered}  memory: {r['memory']}")
+    return r
+
+
 def main():
     p = base_parser(__doc__)
     p.add_argument("--models", nargs="+", default=MODEL_KINDS, choices=MODEL_KINDS)
@@ -61,57 +119,14 @@ def main():
     results = {"software": software_info(), "models": {}}
     for kind in args.models:
         print(f"\n=== {kind} ===")
-        try:
-            model, assignment, recovered = build(kind, base, args, rdir, device, data)
-        except FileNotFoundError as e:
-            print(f"skipped: {e}")
-            continue
-        r = {"recovered": recovered, "target_storage_mb": storage_mb(model, assignment),
-             "validation": evaluate(model, val_loader, device)}
-
-        # which kernels will actually run
-        int8, sparse = has_int8(assignment), has_sparse(assignment)
-        r["kernels"] = "dense"
-        if sparse and not int8:
-            if device.type == "cuda":
-                trial = copy.deepcopy(model)
-                try:
-                    backend, converted = to_semi_structured(trial, args.sparse_backend)
-                    model = trial
-                    r["kernels"] = f"2:4 semi-structured ({backend}, {len(converted)} layers)"
-                    try:
-                        r["validation_with_sparse_kernels"] = evaluate(model, val_loader, device)
-                    except Exception as e:
-                        r["validation_with_sparse_kernels"] = f"failed: {type(e).__name__}: {e}"
-                except Exception as e:
-                    del trial
-                    r["kernels"] = f"dense (2:4 conversion failed: {type(e).__name__}: {e})"
-            else:
-                r["kernels"] = "dense (no CUDA)"
-        strip_masks(model)
         free_memory()
-
-        r["memory"] = model_memory(model, benchmark_inputs(tokenizer, data.validation, 32, device), device)
-        if int8:
-            r["latency"] = "n/a: INT8 is simulated in PyTorch; use 09_tensorrt_bench.py"
-            r["memory"]["note"] = "INT8 layers are simulated and stored as FP16"
-        else:
-            r["latency"], r["energy"] = {}, {}
-            for bs in args.batch_sizes:
-                inputs = benchmark_inputs(tokenizer, data.validation, bs, device)
-                fn = forward_fn(model, inputs)
-                t = time_fn(fn, device, args.warmup, args.iters)
-                t["throughput_seq_per_s"] = bs / (t["median_ms"] / 1e3)
-                r["latency"][bs] = t
-                if args.energy_seconds > 0:
-                    r["energy"][bs] = measure_energy(fn, device, bs, args.energy_seconds)
-                e = r["energy"].get(bs, {})
-                print(f"  batch {bs:4d}: {t['median_ms']:.3f} ms, {t['throughput_seq_per_s']:.0f} seq/s"
-                      + (f", {1e3 * e['joules_per_inference']:.2f} mJ/inference" if e.get("available") else ""))
-        print(f"  val acc {r['validation']['accuracy']:.4f}  kernels: {r['kernels']}  "
-              f"recovered: {recovered}  memory: {r['memory']}")
-        results["models"][kind] = r
-        del model
+        leftover = torch.cuda.memory_allocated() / 1e6 if device.type == "cuda" else 0.0
+        if leftover > 20:
+            print(f"  WARNING: {leftover:.0f} MB already allocated before building this model")
+        r = benchmark_one(kind, base, args, rdir, device, data, tokenizer, val_loader)
+        if r is not None:
+            r["allocated_before_build_mb"] = leftover
+            results["models"][kind] = r
         free_memory()
 
     rows = []

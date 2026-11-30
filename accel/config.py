@@ -32,7 +32,7 @@ CALIB_BINS = 2048
 ACC_TOLERANCE = 0.01                                   # 1 percentage point
 EPS_L_SWEEP = [0.002, 0.005, 0.01, 0.02, 0.05, 0.1]    # cross-entropy tolerances, nats/sentence
 
-# Evaluation protocol (Section IV-F)
+# Evaluation protocol (Section IV-E)
 BATCH_SIZES = [1, 8, 32, 128]
 WARMUP_ITERS = 50
 TIMED_ITERS = 200
