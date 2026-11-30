@@ -68,20 +68,23 @@ def has_sparse(assignment):
     return any(o.endswith("_24") for o in assignment.values())
 
 
-MODEL_KINDS = ["fp32", "fp16", "uniform_fp16_24", "uniform_int8", "adaptive"]
+MODEL_KINDS = ["fp32", "fp16", "fp16_ft", "uniform_fp16_24", "uniform_int8", "uniform_int8_24", "adaptive"]
+# fp16_ft: FP16 dense fine-tuned for the same one epoch as the compressed models (training control)
 
 
 def get_assignment(kind, model, results_dir):
-    """Assignment for one of the five compared models."""
+    """Assignment for one of the compared models."""
     names = target_layers(model)
     if kind == "fp32":
         return uniform(names, "fp32")
-    if kind == "fp16":
+    if kind in ("fp16", "fp16_ft"):
         return uniform(names, "fp16")
     if kind == "uniform_fp16_24":
         return uniform(names, "fp16_24")
     if kind == "uniform_int8":
         return uniform(names, "int8")
+    if kind == "uniform_int8_24":
+        return uniform(names, "int8_24")
     path = Path(results_dir) / "assignments" / f"{kind}.json"
     if not path.exists():
         raise FileNotFoundError(f"{path} not found; run 06_stage3_assign.py first")

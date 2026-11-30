@@ -3,9 +3,10 @@
     python run.py phase1     environment check, E1, E2, E3 (2:4 sensitivity), E4
     python run.py stage2     full Stage 2 (adds INT8 options) + optional Hessian check
     python run.py stage3     greedy assignment over the eps_L sweep
-    python run.py stage4     recovery fine-tuning of uniform 2:4, uniform INT8, adaptive
-    python run.py final      PyTorch benchmark of all five models
-    python run.py tensorrt   TensorRT benchmark of all five models (optional)
+    python run.py stage4     recovery fine-tuning of all compressed models + the FP16 control
+    python run.py extra      FP16 control + uniform INT8 2:4, then final, TensorRT and figures
+    python run.py final      PyTorch benchmark of all models
+    python run.py tensorrt   TensorRT benchmark of all models (optional)
     python run.py figures    figures + LaTeX tables
     python run.py all        everything except tensorrt and the Hessian
 """
@@ -19,7 +20,10 @@ PHASES = {
     "stage2": [["03_stage2_sensitivity.py"]],
     "hessian": [["05_stage2b_hessian.py"]],
     "stage3": [["06_stage3_assign.py"]],
-    "stage4": [["07_stage4_recover.py", "--kind", k] for k in ("uniform_fp16_24", "uniform_int8", "adaptive")],
+    "stage4": [["07_stage4_recover.py", "--kind", k]
+               for k in ("fp16_ft", "uniform_fp16_24", "uniform_int8", "uniform_int8_24", "adaptive")],
+    "extra": [["07_stage4_recover.py", "--kind", "fp16_ft"], ["07_stage4_recover.py", "--kind", "uniform_int8_24"],
+              ["08_final_benchmark.py"], ["09_tensorrt_bench.py"], ["10_make_figures.py"]],
     "final": [["08_final_benchmark.py"]],
     "tensorrt": [["09_tensorrt_bench.py"]],
     "figures": [["10_make_figures.py"]],

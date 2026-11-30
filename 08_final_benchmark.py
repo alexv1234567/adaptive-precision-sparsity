@@ -1,6 +1,7 @@
 """Final comparison in PyTorch (Section IV-E).
 
-Five models: FP32, FP16, uniform FP16 2:4, uniform INT8, adaptive. Stage-4 recovered
+Seven models: FP32, FP16, FP16 fine-tuned one epoch (control), uniform FP16 2:4, uniform INT8,
+uniform INT8 2:4, adaptive. Stage-4 recovered
 checkpoints are used when they exist (otherwise the assignment is applied without
 recovery, and the output says so).
 
@@ -10,7 +11,7 @@ energy per inference.
 
 Backend consistency (Section IV-E): INT8 here is simulated, so it has no real INT8 speed.
 Latency/energy are therefore reported in PyTorch ONLY for models without INT8 layers;
-for a latency comparison across all five models use 09_tensorrt_bench.py, which builds
+for a latency comparison across all models use 09_tensorrt_bench.py, which builds
 every model with the same backend (TensorRT).
 """
 import copy

@@ -1,4 +1,4 @@
-"""Optional - same-backend comparison of all five models in TensorRT (Sections IV-E, V).
+"""Optional - same-backend comparison of all models in TensorRT (Sections IV-E, V).
 
 PyTorch cannot run real INT8 GEMMs on the GPU, so INT8 latency needs TensorRT, and to
 keep the comparison apples-to-apples EVERY model is built as a TensorRT engine:

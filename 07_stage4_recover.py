@@ -13,6 +13,8 @@
     python 07_stage4_recover.py --kind uniform_fp16_24
     python 07_stage4_recover.py --kind uniform_int8
     python 07_stage4_recover.py --kind adaptive
+    python 07_stage4_recover.py --kind uniform_int8_24
+    python 07_stage4_recover.py --kind fp16_ft          # control: same epoch, no compression
 """
 import time
 
@@ -31,7 +33,9 @@ from accel.utils import base_parser, free_memory, save_json, setup
 
 def main():
     p = base_parser(__doc__)
-    p.add_argument("--kind", default="adaptive", choices=["uniform_fp16_24", "uniform_int8", "adaptive"])
+    p.add_argument("--kind", default="adaptive",
+                   choices=["fp16_ft", "uniform_fp16_24", "uniform_int8", "uniform_int8_24", "adaptive"],
+                   help="fp16_ft fine-tunes the uncompressed FP16 model as a training control")
     p.add_argument("--epochs", type=float, default=C.FT_EPOCHS)
     p.add_argument("--lr", type=float, default=C.FT_LR)
     p.add_argument("--batch-size", type=int, default=C.FT_BATCH_SIZE)
