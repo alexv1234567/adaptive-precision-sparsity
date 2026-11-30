@@ -33,6 +33,7 @@ from accel.bench import measure_energy, time_fn
 from accel.data import benchmark_inputs, make_loader
 from accel.model import load_model
 from accel.pipeline import DataContext, get_act_amax
+from accel.quant import QuantLinear
 from accel.sparsity import strip_masks
 from accel.utils import (base_parser, free_memory, print_table,
                          save_json, setup, software_info)
@@ -52,11 +53,23 @@ class LogitsOnly(nn.Module):
                           token_type_ids=token_type_ids).logits
 
 
-def export_onnx(model, tokenizer, data, path):
-    """FP32 ONNX export with a dynamic batch dimension and 128-token sequences."""
-    model = model.float().cpu().eval()
+def export_onnx(model, tokenizer, data, path, half=False, device=torch.device("cpu")):
+    """ONNX export with a dynamic batch dimension and 128-token sequences.
+
+    TensorRT 11 (and strongly typed TensorRT 10 networks) run every layer in the precision
+    the ONNX file declares; builder flags such as FP16/INT8 no longer exist. So every model
+    except FP32 is exported in FP16. INT8 layers (QuantLinear) stay FP32 around their Q/DQ
+    nodes so their weights and scales remain plain constants, which TensorRT fuses into
+    INT8 kernels."""
+    model = model.float().eval()
     strip_masks(model)
-    ex = benchmark_inputs(tokenizer, data.validation, 2, torch.device("cpu"))
+    if half:
+        model.half()
+        for m in model.modules():
+            if isinstance(m, QuantLinear):
+                m.float()
+    model.to(device)
+    ex = benchmark_inputs(tokenizer, data.validation, 2, device)
     args = tuple(ex[n] for n in INPUT_NAMES)
     kwargs = dict(input_names=INPUT_NAMES, output_names=["logits"],
                   dynamic_axes={n: {0: "batch"} for n in INPUT_NAMES + ["logits"]},
@@ -98,7 +111,7 @@ def classify_precision(text):
     return "unknown"
 
 
-def build_engine(onnx_path, flags, max_batch, max_len):
+def build_engine(onnx_path, flags, max_batch, max_len, strict_fp32=False):
     import tensorrt as trt
 
     class CaptureLogger(trt.ILogger):
@@ -130,6 +143,8 @@ def build_engine(onnx_path, flags, max_batch, max_len):
             cfg.set_flag(getattr(trt.BuilderFlag, f))
         else:
             print(f"  note: this TensorRT has no BuilderFlag.{f}")
+    if strict_fp32 and hasattr(trt.BuilderFlag, "TF32"):
+        cfg.clear_flag(trt.BuilderFlag.TF32)     # true FP32, matching the PyTorch protocol
     cfg.profiling_verbosity = trt.ProfilingVerbosity.DETAILED
     profile = builder.create_optimization_profile()
     for i in range(network.num_inputs):
@@ -272,13 +287,13 @@ def main():
                                         + (["SPARSE_WEIGHTS"] if has_sparse(assignment) else []))
             r["builder_flags"] = flags
 
-            # ---- export (fp32 and fp16 share one FP32 ONNX file)
-            key = "dense" if kind in ("fp32", "fp16") else kind
-            if key not in onnx_cache:
-                path = tdir / f"{key}.onnx"
-                print(f"  exporting {path.name} ...")
-                onnx_cache[key] = (path, export_onnx(model, tokenizer, data, path))
-            onnx_path, r["onnx_ops"] = onnx_cache[key]
+            # ---- export: FP32 for the fp32 model, FP16 (+ INT8 Q/DQ) for every other model
+            path = tdir / f"{kind}.onnx"
+            r["onnx_precision"] = "fp32" if kind == "fp32" else "fp16"
+            print(f"  exporting {path.name} ({r['onnx_precision']}) ...")
+            onnx_cache[kind] = (path, export_onnx(model, tokenizer, data, path,
+                                                  half=(kind != "fp32"), device=device))
+            onnx_path, r["onnx_ops"] = onnx_cache[kind]
             n_int8 = sum(o.startswith("int8") for o in assignment.values())
             if n_int8 and r["onnx_ops"]["QuantizeLinear"] < 2 * n_int8:
                 print(f"  WARNING: expected >= {2 * n_int8} QuantizeLinear nodes, found {r['onnx_ops']['QuantizeLinear']}")
@@ -288,7 +303,7 @@ def main():
             # ---- build, inspect
             print(f"  building engine with flags {flags} ...")
             engine, log_lines, r["build_seconds"], r["engine_mb"] = build_engine(
-                onnx_path, flags, max(args.batch_sizes), C.MAX_LEN)
+                onnx_path, flags, max(args.batch_sizes), C.MAX_LEN, strict_fp32=(kind == "fp32"))
             r["engine_mb"] /= 1e6
             (tdir / f"{kind}_build.log").write_text("\n".join(log_lines))
             info, r["inspection"] = inspect_engine(engine, log_lines)
